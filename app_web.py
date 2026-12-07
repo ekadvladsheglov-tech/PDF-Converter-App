@@ -1,5 +1,4 @@
-# app_web.py
-import os, io, sys, json
+import os, io, sys, json, base64
 import urllib.request
 import tempfile
 import subprocess
@@ -31,10 +30,8 @@ logging.basicConfig(
 APP_VERSION = "3.1.1"
 UPDATE_URL = "https://raw.githubusercontent.com/ekadvladsheglov-tech/PDF-Converter-App/main/update/version.json"
 
-
 def res(p):
     return os.path.join(getattr(sys, '_MEIPASS', os.path.abspath('.')), p)
-
 
 _font_done = False
 def pdf_font():
@@ -48,7 +45,6 @@ def pdf_font():
                 logging.error(f"Font registration failed: {e}")
         _font_done = True
     return 'DejaVu' if 'DejaVu' in pdfmetrics.getRegisteredFontNames() else 'Helvetica'
-
 
 def parse_range(text, total):
     out = set()
@@ -67,15 +63,12 @@ def parse_range(text, total):
             continue
     return sorted(out)
 
-
 WIN = None
-
 def js(code):
     try:
         WIN.evaluate_js(code)
     except Exception:
         pass
-
 
 class Api:
     def browse(self, kind):
@@ -84,7 +77,7 @@ class Api:
             if kind == 'folder':
                 r = WIN.create_file_dialog(FD.FOLDER) if FD else WIN.create_file_dialog(webview.FOLDER_DIALOG)
                 return r[0] if r else None
-                
+            
             ft_map = {
                 'pdf': ('PDF файлы', '*.pdf'),
                 'docx': ('Word файлы', '*.docx'),
@@ -102,7 +95,7 @@ class Api:
                     r = WIN.create_file_dialog(FD.OPEN, file_types=(f'{name} ({mask})',))
             else:
                 r = WIN.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=multi, file_types=(f'{name} ({mask})',))
-                
+            
             if not r: 
                 return None
             return list(r) if multi else r[0]
@@ -158,23 +151,102 @@ class Api:
                     if total: js(f'UI.prog({done/total}, "Загрузка… {done//1048576} МБ")')
             
             js('UI.prog(1, "Подготовка к установке…")')
-            
-            # ИСПРАВЛЕНИЕ: Используем bat-файл как прослойку для безопасного обновления
             bat_path = os.path.join(tempfile.gettempdir(), 'run_update.bat')
             with open(bat_path, 'w', encoding='utf-8') as b:
                 b.write('@echo off\n')
-                b.write('timeout /t 2 /nobreak > NUL\n')   # Ждем 2 секунды, чтобы старый _MEI освободился
-                b.write(f'start "" "{tmp_exe}"\n')        # Запускаем установщик
-                b.write('del "%~f0"\n')                   # Удаляем bat-файл после запуска
+                b.write('timeout /t 2 /nobreak > NUL\n')
+                b.write(f'start "" "{tmp_exe}"\n')
+                b.write('del "%~f0"\n')
             
-            # Запускаем bat-файл скрыто (без черного окна консоли)
             subprocess.Popen(['cmd.exe', '/c', bat_path], creationflags=subprocess.CREATE_NO_WINDOW)
-            
             WIN.destroy()
             return {'ok': True}
         except Exception as e:
             logging.error(f"Update failed: {e}")
             return {'ok': False, 'msg': str(e)}
+
+    # === НОВЫЕ МЕТОДЫ ДЛЯ ОБРЕЗКИ ===
+    
+    def get_preview(self, d):
+        try:
+            path = d.get('path')
+            if not path or not os.path.exists(path):
+                return {'ok': False, 'msg': 'Файл не найден'}
+            
+            doc = fitz.open(path)
+            page = doc[0]
+            
+            # Рендерим с увеличением x2 для четкости
+            mat = fitz.Matrix(2, 2)
+            pix = page.get_pixmap(matrix=mat)
+            
+            img_data = pix.tobytes("png")
+            import base64
+            b64 = base64.b64encode(img_data).decode('utf-8')
+            
+            # БЕЗОПАСНОЕ ПОЛУЧЕНИЕ РАЗМЕРОВ (работает во всех версиях fitz)
+            rect = page.rect
+            if hasattr(rect, 'width'):
+                w_pt = rect.width
+                h_pt = rect.height
+            else:
+                # Для старых версий rect - это кортеж (x0, y0, x1, y1)
+                w_pt = rect[2] - rect[0]
+                h_pt = rect[3] - rect[1]
+                
+            doc.close()
+            
+            return {
+                'ok': True, 
+                'img': f'data:image/png;base64,{b64}',
+                'w': w_pt, 
+                'h': h_pt
+            }
+        except Exception as e:
+            logging.error(f"Preview error: {e}")
+            return {'ok': False, 'msg': str(e)}
+
+    def run_crop(self, d):
+        try:
+            out = self._save('cropped', '.pdf')
+            if not out: return {'ok': False, 'silent': True}
+            
+            mm_to_pt = 2.8346
+            t = d.get('cropT', 0) * mm_to_pt
+            b = d.get('cropB', 0) * mm_to_pt
+            l = d.get('cropL', 0) * mm_to_pt
+            r_val = d.get('cropR', 0) * mm_to_pt
+
+            js('UI.prog(0.2, "Чтение документа…")')
+            doc = fitz.open(d['path'])
+            total = len(doc)
+            
+            for i, page in enumerate(doc):
+                rect = page.rect
+                
+                # БЕЗОПАСНАЯ РАБОТА С КООРДИНАТАМИ
+                if hasattr(rect, 'x0'):
+                    x0, y0, x1, y1 = rect.x0, rect.y0, rect.x1, rect.y1
+                else:
+                    x0, y0, x1, y1 = rect[0], rect[1], rect[2], rect[3]
+                
+                new_rect = fitz.Rect(x0 + l, y0 + t, x1 - r_val, y1 - b)
+                page.set_cropbox(new_rect)
+                
+                if i % 10 == 0 or i == total - 1:
+                    js(f'UI.prog({(i+1)/total*0.8 + 0.2:.2f}, "Обработка страницы {i+1}/{total}")')
+
+            js('UI.prog(0.9, "Сохранение…")')
+            doc.save(out, garbage=4, deflate=True)
+            doc.close()
+            js('UI.prog(1, "")')
+            
+            return {'ok': True, 'msg': 'Документ успешно обрезан', 'file': out}
+        except Exception as e:
+            logging.error(f"run_crop error: {e}")
+            return {'ok': False, 'msg': str(e)}
+        
+    # === СУЩЕСТВУЮЩИЕ МЕТОДЫ (без изменений) ===
 
     def run_p2w(self, d):
         try:
@@ -453,53 +525,8 @@ class Api:
             logging.error(f"run_numbers error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    def run_crop(self, d):
-        try:
-            out = self._save('cropped', '.pdf')
-            if not out: return {'ok': False, 'silent': True}
-            
-            # Получаем значения в мм и переводим в пункты (1 мм = 2.8346 pt)
-            mm_to_pt = 2.8346
-            t = d.get('cropT', 0) * mm_to_pt
-            b = d.get('cropB', 0) * mm_to_pt
-            l = d.get('cropL', 0) * mm_to_pt
-            r_val = d.get('cropR', 0) * mm_to_pt
 
-            js('UI.prog(0.2, "Чтение документа…")')
-            doc = fitz.open(d['path'])
-            total = len(doc)
-            
-            for i, page in enumerate(doc):
-                # Получаем исходный прямоугольник страницы
-                rect = page.rect
-                
-                # Вычисляем новый прямоугольник (убираем поля)
-                # fitz.Rect(x0, y0, x1, y1)
-                new_rect = fitz.Rect(
-                    rect.x + l, 
-                    rect.y + t, 
-                    rect.x1 - r_val, 
-                    rect.y1 - b
-                )
-                
-                # Применяем обрезку
-                page.set_cropbox(new_rect)
-                
-                # Обновляем прогресс
-                if i % 10 == 0 or i == total - 1:
-                    js(f'UI.prog({(i+1)/total*0.8 + 0.2:.2f}, "Обработка страницы {i+1}/{total}")')
-
-            js('UI.prog(0.9, "Сохранение…")')
-            doc.save(out, garbage=4, deflate=True)
-            doc.close()
-            js('UI.prog(1, "")')
-            
-            return {'ok': True, 'msg': 'Документ успешно обрезан', 'file': out}
-        except Exception as e:
-            logging.error(f"run_crop error: {e}")
-            return {'ok': False, 'msg': str(e)}
-
-
+# === ИСПРАВЛЕННЫЙ БЛОК ЗАПУСКА (ПРАВИЛЬНЫЕ ОТСТУПЫ) ===
 if __name__ == '__main__':
     try:
         import ctypes
@@ -525,4 +552,4 @@ if __name__ == '__main__':
         print("КРИТИЧЕСКАЯ ОШИБКА ПРИ ЗАПУСКЕ:")
         traceback.print_exc()
         print("="*50 + "\n")
-        input("Нажмите Enter, чтобы закрыть окно...") 
+        input("Нажмите Enter, чтобы закрыть окно...")

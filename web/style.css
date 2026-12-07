@@ -101,3 +101,64 @@ kbd {background:#F5F5F3; border:1px solid var(--line); border-radius:4px; paddin
 
 .toast{position:fixed;right:24px;bottom:24px;background:var(--dark);color:#fff;border-radius:16px;padding:14px 20px;font:600 13px 'Segoe UI';box-shadow:0 16px 40px rgba(0,0,0,.25);animation:rise .25s ease both;display:flex;gap:10px;align-items:center;z-index:999}
 .toast.err{background:var(--coral)}
+
+/* === СТИЛИ ДЛЯ МОДАЛЬНОГО ОКНА РЕДАКТОРА ОБРЕЗКИ === */
+.crop-modal {
+    position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+    background: rgba(20, 20, 20, 0.95); z-index: 1000;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    backdrop-filter: blur(8px); animation: fadeIn 0.3s ease;
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+.crop-header {
+    position: absolute; top: 20px; left: 24px; right: 24px;
+    display: flex; justify-content: space-between; align-items: center; color: #fff;
+}
+.crop-title { font-size: 18px; font-weight: 600; }
+.crop-close {
+    background: rgba(255,255,255,0.1); border: none; color: #fff;
+    width: 36px; height: 36px; border-radius: 50%; cursor: pointer;
+    font-size: 18px; display: grid; place-items: center; transition: 0.2s;
+}
+.crop-close:hover { background: var(--coral); }
+
+.crop-workspace {
+    position: relative; max-width: 90vw; max-height: 75vh;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5); border-radius: 8px; overflow: hidden;
+    background: #333; /* Фон за пределами страницы */
+}
+.crop-workspace img { display: block; max-width: 90vw; max-height: 75vh; user-select: none; }
+
+.crop-overlay {
+    position: absolute; border: 2px solid var(--coral);
+    background: rgba(242, 105, 75, 0.1); cursor: move;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.6); /* Затемнение снаружи */
+}
+.handle {
+    position: absolute; width: 12px; height: 12px; background: #fff;
+    border: 2px solid var(--coral); border-radius: 50%; z-index: 10;
+}
+.h-nw { top: -6px; left: -6px; cursor: nwse-resize; }
+.h-n  { top: -6px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
+.h-ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.h-e  { top: 50%; right: -6px; transform: translateY(-50%); cursor: ew-resize; }
+.h-se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+.h-s  { bottom: -6px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
+.h-sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.h-w  { top: 50%; left: -6px; transform: translateY(-50%); cursor: ew-resize; }
+
+.crop-footer {
+    position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 16px; align-items: center; background: rgba(30,30,30,0.9);
+    padding: 12px 24px; border-radius: 99px; color: #fff;
+}
+.crop-info { font-size: 13px; color: #aaa; margin-right: 10px; }
+.crop-btn {
+    border: none; height: 38px; padding: 0 24px; border-radius: 99px;
+    font: 600 13px 'Segoe UI'; cursor: pointer; transition: 0.2s;
+}
+.crop-btn.apply { background: var(--coral); color: #fff; }
+.crop-btn.apply:hover { filter: brightness(1.1); }
+.crop-btn.cancel { background: transparent; color: #ccc; border: 1px solid #555; }
+.crop-btn.cancel:hover { background: rgba(255,255,255,0.1); color: #fff; }
