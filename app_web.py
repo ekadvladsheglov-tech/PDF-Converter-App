@@ -453,6 +453,52 @@ class Api:
             logging.error(f"run_numbers error: {e}")
             return {'ok': False, 'msg': str(e)}
 
+    def run_crop(self, d):
+        try:
+            out = self._save('cropped', '.pdf')
+            if not out: return {'ok': False, 'silent': True}
+            
+            # Получаем значения в мм и переводим в пункты (1 мм = 2.8346 pt)
+            mm_to_pt = 2.8346
+            t = d.get('cropT', 0) * mm_to_pt
+            b = d.get('cropB', 0) * mm_to_pt
+            l = d.get('cropL', 0) * mm_to_pt
+            r_val = d.get('cropR', 0) * mm_to_pt
+
+            js('UI.prog(0.2, "Чтение документа…")')
+            doc = fitz.open(d['path'])
+            total = len(doc)
+            
+            for i, page in enumerate(doc):
+                # Получаем исходный прямоугольник страницы
+                rect = page.rect
+                
+                # Вычисляем новый прямоугольник (убираем поля)
+                # fitz.Rect(x0, y0, x1, y1)
+                new_rect = fitz.Rect(
+                    rect.x + l, 
+                    rect.y + t, 
+                    rect.x1 - r_val, 
+                    rect.y1 - b
+                )
+                
+                # Применяем обрезку
+                page.set_cropbox(new_rect)
+                
+                # Обновляем прогресс
+                if i % 10 == 0 or i == total - 1:
+                    js(f'UI.prog({(i+1)/total*0.8 + 0.2:.2f}, "Обработка страницы {i+1}/{total}")')
+
+            js('UI.prog(0.9, "Сохранение…")')
+            doc.save(out, garbage=4, deflate=True)
+            doc.close()
+            js('UI.prog(1, "")')
+            
+            return {'ok': True, 'msg': 'Документ успешно обрезан', 'file': out}
+        except Exception as e:
+            logging.error(f"run_crop error: {e}")
+            return {'ok': False, 'msg': str(e)}
+
 
 if __name__ == '__main__':
     try:
