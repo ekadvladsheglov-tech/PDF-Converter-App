@@ -27,7 +27,7 @@ logging.basicConfig(
     format='%(asctime)s - %(levelname)s - %(message)s'
 )
 
-APP_VERSION = "3.1.1"
+APP_VERSION = "3.2.0"
 UPDATE_URL = "https://raw.githubusercontent.com/ekadvladsheglov-tech/PDF-Converter-App/main/update/version.json"
 
 def res(p):
@@ -530,14 +530,14 @@ class Api:
 if __name__ == '__main__':
     try:
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('ekadvladsheglov.pdfconverter.3.1')
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('ekadvladsheglov.pdfconverter.3.2')
     except Exception:
         pass
     
     try:
         api = Api()
         WIN = webview.create_window(
-            'PDF Конвертер & Инструменты v3.1.1',
+            'PDF Конвертер & Инструменты v3.2.0',
             url=res('web/index.html'),
             js_api=api,
             width=1200,
