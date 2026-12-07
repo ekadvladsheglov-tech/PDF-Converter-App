@@ -19,7 +19,7 @@ let recents = JSON.parse(localStorage.getItem('pdf_recents')) || [];
 // Состояние редактора обрезки
 let cropState = {
     active: false, path: '',
-    pdfW: 0, pdfH: 0, scale: 1,
+    pdfW: 0, pdfH: 0, 
     crop: { l:0, t:0, r:0, b:0 }, // в пунктах
     dragging: null, startX: 0, startY: 0, startCrop: {}
 };
@@ -55,7 +55,6 @@ function render(id){
     
     if(!cur.list && !cur.crop) h+=`<div class="dropzone" id="dropzone"><b>Перетащите файл сюда</b>или нажмите «Обзор»</div>`;
     
-    // Для обрезки показываем только путь и кнопку запуска редактора
     if(cur.crop) {
         h += `<div style="margin-top:10px; font-size:12px; color:var(--muted)">Файл не выбран</div>`;
     }
@@ -84,7 +83,6 @@ function wire(){
         if(p){
             $('path').value=p; 
             st('Файл выбран','ok');
-            // Если это инструмент обрезки, сразу открываем редактор
             if(cur && cur.crop) openCropEditor(p);
         }
     };
@@ -129,7 +127,7 @@ async function go(){
         range:$('rng')?$('rng').value:'',
         angle:$('ang')?$('ang').value:90,
         pwd:$('pwd')?$('pwd').value:'',
-        // Данные из редактора обрезки
+        // Данные из редактора обрезки (переводим пункты обратно в мм для API)
         cropT: (cropState.crop.t / 2.8346),
         cropB: (cropState.crop.b / 2.8346),
         cropL: (cropState.crop.l / 2.8346),
@@ -175,7 +173,6 @@ async function openCropEditor(filePath) {
     cropState.path = filePath;
     cropState.active = true;
     
-    // Создаем модальное окно
     const modal = document.createElement('div');
     modal.className = 'crop-modal';
     modal.id = 'cropModal';
@@ -195,7 +192,6 @@ async function openCropEditor(filePath) {
     `;
     document.body.appendChild(modal);
     
-    // Загрузка данных
     try {
         const res = await pywebview.api.get_preview({path: filePath});
         if(res.ok) initCropCanvas(res.img, res.w, res.h);
@@ -204,12 +200,11 @@ async function openCropEditor(filePath) {
         $('cropWs').innerHTML = `<div style="padding:40px; color:var(--coral)">Ошибка: ${e.message}</div>`;
     }
     
-    // Обработчики кнопок
     $('closeCrop').onclick = $('cancelCrop').onclick = () => closeCropEditor();
     $('applyCrop').onclick = async () => {
         $('applyCrop').disabled = true;
         $('applyCrop').textContent = 'Сохранение...';
-        await go(); // Вызываем стандартную функцию сохранения
+        await go(); 
         $('applyCrop').disabled = false;
         $('applyCrop').textContent = 'Применить и сохранить';
         closeCropEditor();
@@ -224,12 +219,16 @@ function closeCropEditor() {
 
 function initCropCanvas(imgSrc, pdfW, pdfH) {
     const ws = $('cropWs');
-    ws.innerHTML = `<img src="${imgSrc}" id="cropImg"><div class="crop-overlay" id="cropBox"></div>`;
+    ws.innerHTML = `
+        <div style="position:relative; display:inline-block; line-height:0;">
+            <img src="${imgSrc}" id="cropImg" style="display:block; max-height:75vh; max-width:95vw; user-select:none;">
+            <div class="crop-overlay" id="cropBox"></div>
+        </div>
+    `;
     
     const img = $('cropImg');
     const box = $('cropBox');
     
-    // Добавляем 8 точек управления
     ['nw','n','ne','e','se','s','sw','w'].forEach(pos => {
         const h = document.createElement('div');
         h.className = `handle h-${pos}`;
@@ -237,41 +236,46 @@ function initCropCanvas(imgSrc, pdfW, pdfH) {
         box.appendChild(h);
     });
     
-    img.onload = () => {
-        // Вычисляем масштаб отображения
-        const rect = img.getBoundingClientRect();
-        cropState.pdfW = pdfW;
-        cropState.pdfH = pdfH;
-        cropState.scale = rect.width / pdfW;
-        
-        // Начальная рамка: отступ 5% со всех сторон
-        const margin = 0.05;
-        cropState.crop = {
-            l: pdfW * margin, t: pdfH * margin,
-            r: pdfW * margin, b: pdfH * margin
-        };
-        
-        updateCropUI();
-        bindCropDrag(box);
+    cropState.pdfW = pdfW;
+    cropState.pdfH = pdfH;
+    
+    const margin = 0.05;
+    cropState.crop = {
+        l: pdfW * margin, t: pdfH * margin,
+        r: pdfW * margin, b: pdfH * margin
     };
+    
+    if (img.complete) {
+        updateBoxUI();
+        bindCropDrag(box);
+    } else {
+        img.onload = () => {
+            updateBoxUI();
+            bindCropDrag(box);
+        };
+    }
 }
 
-function updateCropUI() {
-    const {l, t, r, b} = cropState.crop;
-    const s = cropState.scale;
+function updateBoxUI() {
     const box = $('cropBox');
-    if(!box) return;
+    const img = $('cropImg');
+    if (!box || !img) return;
     
-    box.style.left = (l * s) + 'px';
-    box.style.top = (t * s) + 'px';
-    box.style.width = ((cropState.pdfW - l - r) * s) + 'px';
-    box.style.height = ((cropState.pdfH - t - b) * s) + 'px';
+    // ДИНАМИЧЕСКИЙ ПЕРЕСЧЕТ МАСШТАБА
+    const rect = img.getBoundingClientRect();
+    const scale = rect.width / cropState.pdfW; 
     
-    // Обновляем инфо в мм
+    const { l, t, r, b } = cropState.crop;
+    
+    box.style.left = (l * scale) + 'px';
+    box.style.top = (t * scale) + 'px';
+    box.style.width = ((cropState.pdfW - l - r) * scale) + 'px';
+    box.style.height = ((cropState.pdfH - t - b) * scale) + 'px';
+    
     const mmPt = 2.8346;
     const wMm = ((cropState.pdfW - l - r) / mmPt).toFixed(0);
     const hMm = ((cropState.pdfH - t - b) / mmPt).toFixed(0);
-    if($('cropInfo')) $('cropInfo').textContent = `${wMm} x ${hMm} мм`;
+    if ($('cropInfo')) $('cropInfo').textContent = `${wMm} x ${hMm} мм`;
 }
 
 function bindCropDrag(box) {
@@ -289,24 +293,32 @@ function bindCropDrag(box) {
     };
     
     const onMove = (e) => {
-        if(!cropState.dragging) return;
-        const dx = (e.clientX - cropState.startX) / cropState.scale;
-        const dy = (e.clientY - cropState.startY) / cropState.scale;
+        if (!cropState.dragging) return;
+        
+        const img = $('cropImg');
+        if (!img) return;
+        
+        // ПЕРЕСЧИТЫВАЕМ МАСШТАБ ПРЯМО ЗДЕСЬ ДЛЯ ТОЧНОСТИ
+        const rect = img.getBoundingClientRect();
+        const scale = rect.width / cropState.pdfW;
+        
+        const dx = (e.clientX - cropState.startX) / scale;
+        const dy = (e.clientY - cropState.startY) / scale;
         const sc = cropState.startCrop;
         const c = cropState.crop;
-        const minSize = 20; // Минимальный размер области в пунктах
+        const minSize = 20; 
         
-        if(cropState.dragging === 'move') {
+        if (cropState.dragging === 'move') {
             c.l = Math.max(0, Math.min(sc.l + dx, cropState.pdfW - sc.r - minSize));
             c.t = Math.max(0, Math.min(sc.t + dy, cropState.pdfH - sc.b - minSize));
         } else {
             // ИСПРАВЛЕННАЯ ЛОГИКА ДЛЯ ПРАВОЙ ГРАНИЦЫ
-            if(cropState.dragging.includes('w')) c.l = Math.max(0, Math.min(sc.l + dx, cropState.pdfW - sc.r - minSize));
-            if(cropState.dragging.includes('e')) c.r = Math.max(0, Math.min(sc.r - dx, cropState.pdfW - sc.l - minSize));
-            if(cropState.dragging.includes('n')) c.t = Math.max(0, Math.min(sc.t + dy, cropState.pdfH - sc.b - minSize));
-            if(cropState.dragging.includes('s')) c.b = Math.max(0, Math.min(sc.b - dy, cropState.pdfH - sc.t - minSize));
+            if (cropState.dragging.includes('w')) c.l = Math.max(0, Math.min(sc.l + dx, cropState.pdfW - sc.r - minSize));
+            if (cropState.dragging.includes('e')) c.r = Math.max(0, Math.min(sc.r - dx, cropState.pdfW - sc.l - minSize));
+            if (cropState.dragging.includes('n')) c.t = Math.max(0, Math.min(sc.t + dy, cropState.pdfH - sc.b - minSize));
+            if (cropState.dragging.includes('s')) c.b = Math.max(0, Math.min(sc.b - dy, cropState.pdfH - sc.t - minSize));
         }
-        updateCropUI();
+        updateBoxUI();
     };
     
     const onUp = () => {
