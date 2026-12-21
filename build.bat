@@ -1,11 +1,11 @@
 @echo off
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
-title PDF Setup Builder v3.1
+title PDF Setup Builder v3.2
 color 0E
 
 echo ==========================================
-echo PDF CONVERTER SETUP BUILDER v3.1
+echo PDF CONVERTER SETUP BUILDER v3.2
 echo ==========================================
 echo.
 

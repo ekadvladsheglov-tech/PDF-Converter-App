@@ -205,7 +205,7 @@ class Api:
         except Exception as e:
             logging.error(f"Preview error: {e}")
             return {'ok': False, 'msg': str(e)}
-
+        
     def run_crop(self, d):
         try:
             out = self._save('cropped', '.pdf')
@@ -245,10 +245,114 @@ class Api:
         except Exception as e:
             logging.error(f"run_crop error: {e}")
             return {'ok': False, 'msg': str(e)}
-        
-    # === СУЩЕСТВУЮЩИЕ МЕТОДЫ (без изменений) ===
 
-    def run_p2w(self, d):
+    def get_text_blocks(self, d):
+        try:
+            path = d.get('path')
+            if not path or not os.path.exists(path):
+                return {'ok': False, 'msg': 'Файл не найден'}
+            doc = fitz.open(path)
+            page = doc[0]
+            mat = fitz.Matrix(2, 2)
+            pix = page.get_pixmap(matrix=mat)
+            img_data = pix.tobytes("png")
+            b64 = base64.b64encode(img_data).decode('utf-8')
+            blocks = page.get_text("blocks")
+            lines = []
+            for block in blocks:
+                x0, y0, x1, y1, text, block_no, block_type = block
+                if text and text.strip():
+                    lines.append({
+                        'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1,
+                        'text': text.strip(), 'height': y1 - y0
+                    })
+            lines.sort(key=lambda l: l['y0'])
+            enhanced = []
+            for i, line in enumerate(lines):
+                enhanced.append({**line, 'is_empty': False})
+                if i < len(lines) - 1:
+                    nxt = lines[i + 1]
+                    gap = nxt['y0'] - line['y1']
+                    if gap > line['height'] * 1.5:
+                        enhanced.append({
+                            'x0': line['x0'], 'y0': line['y1'],
+                            'x1': line['x1'], 'y1': line['y1'] + line['height'],
+                            'text': '', 'height': line['height'], 'is_empty': True
+                        })
+            rect = page.rect
+            if hasattr(rect, 'width'):
+                w_pt, h_pt = rect.width, rect.height
+            else:
+                w_pt, h_pt = rect[2] - rect[0], rect[3] - rect[1]
+            doc.close()
+            return {'ok': True, 'img': f'data:image/png;base64,{b64}', 'w': w_pt, 'h': h_pt, 'lines': enhanced}
+        except Exception as e:
+            logging.error(f"get_text_blocks error: {e}")
+            return {'ok': False, 'msg': str(e)}
+
+    def run_addtext(self, d):
+        try:
+            edits = d.get('edits') or []
+            if not edits:
+                return {'ok': False, 'msg': 'Нет текста для вставки'}
+            out = self._save('text_added', '.pdf')
+            if not out: return {'ok': False, 'silent': True}
+            js('UI.prog(0.3, "Добавление текста…")')
+            doc = fitz.open(d['path'])
+            page = doc[0]
+
+            # Пытаемся зарегистрировать DejaVu для кириллицы
+            font_path = res('DejaVuSans.ttf')
+            use_dejavu = os.path.exists(font_path)
+            if use_dejavu:
+                try:
+                    page.insert_font(fontname="DejaVu", fontfile=font_path)
+                except Exception as e:
+                    logging.error(f"insert_font failed: {e}")
+                    use_dejavu = False
+
+            for ed in edits:
+                fs = float(ed.get('fontSize', 12))
+                x = float(ed.get('x', 0))
+                y = float(ed.get('y', 0)) + fs * 0.85
+                text = str(ed.get('text', ''))
+                font_name = ed.get('font', 'Helvetica')
+                bold = ed.get('bold', False)
+                italic = ed.get('italic', False)
+                color_hex = str(ed.get('color', '#000000')).lstrip('#')
+                color = tuple(int(color_hex[i:i+2], 16) / 255 for i in (0, 2, 4))
+
+                if use_dejavu:
+                    fname = "DejaVu"
+                else:
+                    # ПРАВИЛЬНЫЕ имена базовых шрифтов PDF
+                    base = {'Helvetica': 'helv', 'Times-Roman': 'tiro', 'Courier': 'cour'}.get(font_name, 'helv')
+                    if bold and italic:
+                        fname = {'helv': 'helvbi', 'tiro': 'tirbi', 'cour': 'courbi'}[base]
+                    elif bold:
+                        fname = {'helv': 'helvb', 'tiro': 'tirb', 'cour': 'courb'}[base]
+                    elif italic:
+                        fname = {'helv': 'helvi', 'tiro': 'tiri', 'cour': 'curi'}[base]
+                    else:
+                        fname = base
+
+                try:
+                    page.insert_text(fitz.Point(x, y), text, fontname=fname, fontsize=fs, color=color)
+                except Exception as e:
+                    logging.error(f"insert_text failed for '{text}': {e}")
+                    page.insert_text(fitz.Point(x, y), text, fontname="helv", fontsize=fs, color=color)
+
+            js('UI.prog(0.9, "Сохранение…")')
+            doc.save(out, garbage=4, deflate=True)
+            doc.close()
+            js('UI.prog(1, "")')
+            return {'ok': True, 'msg': f'Добавлено вставок: {len(edits)}', 'file': out}
+        except Exception as e:
+            logging.error(f"run_addtext error: {e}")
+            return {'ok': False, 'msg': str(e)}
+        
+
+def run_p2w(self, d):
         try:
             if d.get('mode') == 1:
                 FD = getattr(webview, 'FileDialog', None)
@@ -280,7 +384,7 @@ class Api:
             logging.error(f"run_p2w error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    def run_w2p(self, d):
+def run_w2p(self, d):
         try:
             if d.get('mode') == 1:
                 FD = getattr(webview, 'FileDialog', None)
@@ -308,7 +412,7 @@ class Api:
             logging.error(f"run_w2p error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    def _w2p(self, word_path, pdf_path):
+def _w2p(self, word_path, pdf_path):
         doc = Document(word_path)
         c = canvas.Canvas(pdf_path, pagesize=A4)
         w, h = A4
@@ -354,7 +458,7 @@ class Api:
                 c.showPage(); c.setFont(fn, fs); y = h - 20 * mm
         c.save()
 
-    def run_img(self, d):
+def run_img(self, d):
         try:
             out = self._save('images', '.pdf')
             if not out: return {'ok': False, 'silent': True}
@@ -368,7 +472,7 @@ class Api:
             logging.error(f"run_img error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    def run_split(self, d):
+def run_split(self, d):
         try:
             FD = getattr(webview, 'FileDialog', None)
             out_dir = WIN.create_file_dialog(FD.FOLDER) if FD else WIN.create_file_dialog(webview.FOLDER_DIALOG)
@@ -386,7 +490,7 @@ class Api:
             logging.error(f"run_split error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    def run_merge(self, d):
+def run_merge(self, d):
         try:
             out = self._save('merged', '.pdf')
             if not out: return {'ok': False, 'silent': True}
@@ -401,7 +505,7 @@ class Api:
             logging.error(f"run_merge error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    def run_compress(self, d):
+def run_compress(self, d):
         try:
             if d.get('mode') == 1:
                 FD = getattr(webview, 'FileDialog', None)
@@ -435,7 +539,7 @@ class Api:
             logging.error(f"run_compress error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    def run_protect(self, d):
+def run_protect(self, d):
         try:
             if not d.get('pwd'): return {'ok': False, 'msg': 'Введите пароль'}
             out = self._save('protected', '.pdf')
@@ -451,7 +555,7 @@ class Api:
             logging.error(f"run_protect error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    def run_extract(self, d):
+def run_extract(self, d):
         try:
             rd = PdfReader(d['path'])
             total = len(rd.pages)
@@ -466,7 +570,7 @@ class Api:
             logging.error(f"run_extract error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    def run_rotate(self, d):
+def run_rotate(self, d):
         try:
             rd = PdfReader(d['path'])
             total = len(rd.pages)
@@ -483,7 +587,7 @@ class Api:
             logging.error(f"run_rotate error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    def run_delete(self, d):
+def run_delete(self, d):
         try:
             rd = PdfReader(d['path'])
             total = len(rd.pages)
@@ -503,7 +607,7 @@ class Api:
             logging.error(f"run_delete error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    def run_numbers(self, d):
+def run_numbers(self, d):
         try:
             out = self._save('numbered', '.pdf')
             if not out: return {'ok': False, 'silent': True}

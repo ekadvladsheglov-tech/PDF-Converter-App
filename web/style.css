@@ -162,3 +162,28 @@ kbd {background:#F5F5F3; border:1px solid var(--line); border-radius:4px; paddin
 .crop-btn.apply:hover { filter: brightness(1.1); }
 .crop-btn.cancel { background: transparent; color: #ccc; border: 1px solid #555; }
 .crop-btn.cancel:hover { background: rgba(255,255,255,0.1); color: #fff; }
+
+/* Стили для редактора текста */
+#textLinesOverlay div:hover {
+    background: rgba(242, 105, 75, 0.3) !important;
+    border-color: var(--coral) !important;
+}
+
+.crop-modal{position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(20,20,20,.95);z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;backdrop-filter:blur(8px)}
+.crop-header{position:absolute;top:20px;left:24px;right:24px;display:flex;justify-content:space-between;align-items:center;color:#fff}
+.crop-title{font-size:18px;font-weight:600}
+.crop-close{background:rgba(255,255,255,.1);border:none;color:#fff;width:36px;height:36px;border-radius:50%;cursor:pointer;font-size:18px;display:grid;place-items:center}
+.crop-close:hover{background:#F2694B}
+.crop-workspace{position:relative;background:#333;border-radius:8px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.crop-workspace img{display:block;max-height:75vh;max-width:90vw;user-select:none}
+.crop-overlay{position:absolute;border:2px solid #F2694B;background:rgba(242,105,75,.1);cursor:move;box-shadow:0 0 0 9999px rgba(0,0,0,.6)}
+.handle{position:absolute;width:12px;height:12px;background:#fff;border:2px solid #F2694B;border-radius:50%;z-index:10}
+.h-nw{top:-6px;left:-6px;cursor:nwse-resize}.h-n{top:-6px;left:50%;transform:translateX(-50%);cursor:ns-resize}
+.h-ne{top:-6px;right:-6px;cursor:nesw-resize}.h-e{top:50%;right:-6px;transform:translateY(-50%);cursor:ew-resize}
+.h-se{bottom:-6px;right:-6px;cursor:nwse-resize}.h-s{bottom:-6px;left:50%;transform:translateX(-50%);cursor:ns-resize}
+.h-sw{bottom:-6px;left:-6px;cursor:nesw-resize}.h-w{top:50%;left:-6px;transform:translateY(-50%);cursor:ew-resize}
+.crop-footer{position:absolute;bottom:30px;left:50%;transform:translateX(-50%);display:flex;gap:16px;align-items:center;background:rgba(30,30,30,.9);padding:12px 24px;border-radius:99px;color:#fff}
+.crop-info{font-size:13px;color:#aaa;margin-right:10px}
+.crop-btn{border:none;height:38px;padding:0 24px;border-radius:99px;font:600 13px 'Segoe UI';cursor:pointer}
+.crop-btn.apply{background:#F2694B;color:#fff}
+.crop-btn.cancel{background:transparent;color:#ccc;border:1px solid #555}
