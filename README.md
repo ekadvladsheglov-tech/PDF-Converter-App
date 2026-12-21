@@ -3,7 +3,7 @@
 Никаких облаков, никакой отправки файлов на сервер, никаких подписок — всё работает прямо на вашем ПК.
 ![Python](https://img.shields.io/badge/Python-3.10+-blue)
 ![Platform](https://img.shields.io/badge/Platform-Windows-green)
-![version](https://img.shields.io/badge/version-3.2.1-orange)
+![version](https://img.shields.io/badge/version-3.2.0-orange)
 ![License](https://img.shields.io/badge/License-MIT-yellow)
 
 🖼 Скриншоты
