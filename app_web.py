@@ -93,7 +93,7 @@ class Api:
                     r = WIN.create_file_dialog(FD.OPEN, file_types=(f'{name} ({mask})',))
             else:
                 r = WIN.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=multi, file_types=(f'{name} ({mask})',))
-            if not r: 
+            if not r:
                 return None
             return list(r) if multi else r[0]
         except Exception as e:
@@ -214,112 +214,7 @@ class Api:
             logging.error(f"run_crop error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    # === ДОБАВЛЕНИЕ ТЕКСТА ===
-    def get_text_blocks(self, d):
-        try:
-            path = d.get('path')
-            if not path or not os.path.exists(path):
-                return {'ok': False, 'msg': 'Файл не найден'}
-            doc = fitz.open(path)
-            page = doc[0]
-            mat = fitz.Matrix(2, 2)
-            pix = page.get_pixmap(matrix=mat)
-            img_data = pix.tobytes("png")
-            b64 = base64.b64encode(img_data).decode('utf-8')
-            blocks = page.get_text("blocks")
-            lines = []
-            for block in blocks:
-                x0, y0, x1, y1, text, block_no, block_type = block
-                if text and text.strip():
-                    lines.append({
-                        'x0': x0, 'y0': y0, 'x1': x1, 'y1': y1,
-                        'text': text.strip(), 'height': y1 - y0
-                    })
-            lines.sort(key=lambda l: l['y0'])
-            enhanced = []
-            for i, line in enumerate(lines):
-                enhanced.append({**line, 'is_empty': False})
-                if i < len(lines) - 1:
-                    nxt = lines[i + 1]
-                    gap = nxt['y0'] - line['y1']
-                    if gap > line['height'] * 1.5:
-                        enhanced.append({
-                            'x0': line['x0'], 'y0': line['y1'],
-                            'x1': line['x1'], 'y1': line['y1'] + line['height'],
-                            'text': '', 'height': line['height'], 'is_empty': True
-                        })
-            rect = page.rect
-            if hasattr(rect, 'width'):
-                w_pt, h_pt = rect.width, rect.height
-            else:
-                w_pt, h_pt = rect[2] - rect[0], rect[3] - rect[1]
-            doc.close()
-            return {'ok': True, 'img': f'data:image/png;base64,{b64}', 'w': w_pt, 'h': h_pt, 'lines': enhanced}
-        except Exception as e:
-            logging.error(f"get_text_blocks error: {e}")
-            return {'ok': False, 'msg': str(e)}
-
-    def run_addtext(self, d):
-        try:
-            edits = d.get('edits') or []
-            if not edits:
-                return {'ok': False, 'msg': 'Нет текста для вставки'}
-            out = self._save('text_added', '.pdf')
-            if not out: return {'ok': False, 'silent': True}
-            js('UI.prog(0.3, "Добавление текста…")')
-            doc = fitz.open(d['path'])
-            page = doc[0]
-
-            # Пытаемся зарегистрировать DejaVu для кириллицы
-            font_path = res('DejaVuSans.ttf')
-            use_dejavu = os.path.exists(font_path)
-            if use_dejavu:
-                try:
-                    page.insert_font(fontname="DejaVu", fontfile=font_path)
-                except Exception as e:
-                    logging.error(f"insert_font failed: {e}")
-                    use_dejavu = False
-
-            for ed in edits:
-                fs = float(ed.get('fontSize', 12))
-                x = float(ed.get('x', 0))
-                y = float(ed.get('y', 0)) + fs * 0.85
-                text = str(ed.get('text', ''))
-                font_name = ed.get('font', 'Helvetica')
-                bold = ed.get('bold', False)
-                italic = ed.get('italic', False)
-                color_hex = str(ed.get('color', '#000000')).lstrip('#')
-                color = tuple(int(color_hex[i:i+2], 16) / 255 for i in (0, 2, 4))
-
-                if use_dejavu:
-                    fname = "DejaVu"
-                else:
-                    base = {'Helvetica': 'helv', 'Times-Roman': 'tiro', 'Courier': 'cour'}.get(font_name, 'helv')
-                    if bold and italic:
-                        fname = {'helv': 'helvbi', 'tiro': 'tibi', 'cour': 'courbi'}.get(base, 'helv')
-                    elif bold:
-                        fname = {'helv': 'helvb', 'tiro': 'tib', 'cour': 'courb'}.get(base, 'helv')
-                    elif italic:
-                        fname = {'helv': 'helvi', 'tiro': 'tii', 'cour': 'couri'}.get(base, 'helv')
-                    else:
-                        fname = base
-
-                try:
-                    page.insert_text(fitz.Point(x, y), text, fontname=fname, fontsize=fs, color=color)
-                except Exception as e:
-                    logging.error(f"insert_text failed for '{text}': {e}")
-                    page.insert_text(fitz.Point(x, y), text, fontname="helv", fontsize=fs, color=color)
-
-            js('UI.prog(0.9, "Сохранение…")')
-            doc.save(out, garbage=4, deflate=True)
-            doc.close()
-            js('UI.prog(1, "")')
-            return {'ok': True, 'msg': f'Добавлено вставок: {len(edits)}', 'file': out}
-        except Exception as e:
-            logging.error(f"run_addtext error: {e}")
-            return {'ok': False, 'msg': str(e)}
-
-    # === СТАРЫЕ МЕТОДЫ ===
+    # === КОНВЕРТАЦИЯ ===
     def run_p2w(self, d):
         try:
             if d.get('mode') == 1:
