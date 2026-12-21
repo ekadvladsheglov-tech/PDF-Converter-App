@@ -77,7 +77,6 @@ class Api:
             if kind == 'folder':
                 r = WIN.create_file_dialog(FD.FOLDER) if FD else WIN.create_file_dialog(webview.FOLDER_DIALOG)
                 return r[0] if r else None
-            
             ft_map = {
                 'pdf': ('PDF файлы', '*.pdf'),
                 'docx': ('Word файлы', '*.docx'),
@@ -87,7 +86,6 @@ class Api:
             }
             name, mask = ft_map.get(kind, ('Все файлы', '*.*'))
             multi = kind.startswith('multi')
-            
             if FD:
                 try:
                     r = WIN.create_file_dialog(FD.OPEN, file_types=(f'{name} ({mask})',), allow_multiple=multi)
@@ -95,7 +93,6 @@ class Api:
                     r = WIN.create_file_dialog(FD.OPEN, file_types=(f'{name} ({mask})',))
             else:
                 r = WIN.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=multi, file_types=(f'{name} ({mask})',))
-            
             if not r: 
                 return None
             return list(r) if multi else r[0]
@@ -149,7 +146,6 @@ class Api:
                     f.write(chunk)
                     done += len(chunk)
                     if total: js(f'UI.prog({done/total}, "Загрузка… {done//1048576} МБ")')
-            
             js('UI.prog(1, "Подготовка к установке…")')
             bat_path = os.path.join(tempfile.gettempdir(), 'run_update.bat')
             with open(bat_path, 'w', encoding='utf-8') as b:
@@ -157,7 +153,6 @@ class Api:
                 b.write('timeout /t 2 /nobreak > NUL\n')
                 b.write(f'start "" "{tmp_exe}"\n')
                 b.write('del "%~f0"\n')
-            
             subprocess.Popen(['cmd.exe', '/c', bat_path], creationflags=subprocess.CREATE_NO_WINDOW)
             WIN.destroy()
             return {'ok': True}
@@ -165,87 +160,61 @@ class Api:
             logging.error(f"Update failed: {e}")
             return {'ok': False, 'msg': str(e)}
 
-    # === НОВЫЕ МЕТОДЫ ДЛЯ ОБРЕЗКИ ===
-    
+    # === ОБРЕЗКА ===
     def get_preview(self, d):
         try:
             path = d.get('path')
             if not path or not os.path.exists(path):
                 return {'ok': False, 'msg': 'Файл не найден'}
-            
             doc = fitz.open(path)
             page = doc[0]
-            
-            # Рендерим с увеличением x2 для четкости
             mat = fitz.Matrix(2, 2)
             pix = page.get_pixmap(matrix=mat)
-            
             img_data = pix.tobytes("png")
-            import base64
             b64 = base64.b64encode(img_data).decode('utf-8')
-            
-            # БЕЗОПАСНОЕ ПОЛУЧЕНИЕ РАЗМЕРОВ (работает во всех версиях fitz)
             rect = page.rect
             if hasattr(rect, 'width'):
-                w_pt = rect.width
-                h_pt = rect.height
+                w_pt, h_pt = rect.width, rect.height
             else:
-                # Для старых версий rect - это кортеж (x0, y0, x1, y1)
-                w_pt = rect[2] - rect[0]
-                h_pt = rect[3] - rect[1]
-                
+                w_pt, h_pt = rect[2] - rect[0], rect[3] - rect[1]
             doc.close()
-            
-            return {
-                'ok': True, 
-                'img': f'data:image/png;base64,{b64}',
-                'w': w_pt, 
-                'h': h_pt
-            }
+            return {'ok': True, 'img': f'data:image/png;base64,{b64}', 'w': w_pt, 'h': h_pt}
         except Exception as e:
             logging.error(f"Preview error: {e}")
             return {'ok': False, 'msg': str(e)}
-        
+
     def run_crop(self, d):
         try:
             out = self._save('cropped', '.pdf')
             if not out: return {'ok': False, 'silent': True}
-            
             mm_to_pt = 2.8346
             t = d.get('cropT', 0) * mm_to_pt
             b = d.get('cropB', 0) * mm_to_pt
             l = d.get('cropL', 0) * mm_to_pt
             r_val = d.get('cropR', 0) * mm_to_pt
-
             js('UI.prog(0.2, "Чтение документа…")')
             doc = fitz.open(d['path'])
             total = len(doc)
-            
             for i, page in enumerate(doc):
                 rect = page.rect
-                
-                # БЕЗОПАСНАЯ РАБОТА С КООРДИНАТАМИ
                 if hasattr(rect, 'x0'):
                     x0, y0, x1, y1 = rect.x0, rect.y0, rect.x1, rect.y1
                 else:
                     x0, y0, x1, y1 = rect[0], rect[1], rect[2], rect[3]
-                
                 new_rect = fitz.Rect(x0 + l, y0 + t, x1 - r_val, y1 - b)
                 page.set_cropbox(new_rect)
-                
                 if i % 10 == 0 or i == total - 1:
                     js(f'UI.prog({(i+1)/total*0.8 + 0.2:.2f}, "Обработка страницы {i+1}/{total}")')
-
             js('UI.prog(0.9, "Сохранение…")')
             doc.save(out, garbage=4, deflate=True)
             doc.close()
             js('UI.prog(1, "")')
-            
             return {'ok': True, 'msg': 'Документ успешно обрезан', 'file': out}
         except Exception as e:
             logging.error(f"run_crop error: {e}")
             return {'ok': False, 'msg': str(e)}
 
+    # === ДОБАВЛЕНИЕ ТЕКСТА ===
     def get_text_blocks(self, d):
         try:
             path = d.get('path')
@@ -325,14 +294,13 @@ class Api:
                 if use_dejavu:
                     fname = "DejaVu"
                 else:
-                    # ПРАВИЛЬНЫЕ имена базовых шрифтов PDF
                     base = {'Helvetica': 'helv', 'Times-Roman': 'tiro', 'Courier': 'cour'}.get(font_name, 'helv')
                     if bold and italic:
-                        fname = {'helv': 'helvbi', 'tiro': 'tirbi', 'cour': 'courbi'}[base]
+                        fname = {'helv': 'helvbi', 'tiro': 'tibi', 'cour': 'courbi'}.get(base, 'helv')
                     elif bold:
-                        fname = {'helv': 'helvb', 'tiro': 'tirb', 'cour': 'courb'}[base]
+                        fname = {'helv': 'helvb', 'tiro': 'tib', 'cour': 'courb'}.get(base, 'helv')
                     elif italic:
-                        fname = {'helv': 'helvi', 'tiro': 'tiri', 'cour': 'curi'}[base]
+                        fname = {'helv': 'helvi', 'tiro': 'tii', 'cour': 'couri'}.get(base, 'helv')
                     else:
                         fname = base
 
@@ -350,9 +318,9 @@ class Api:
         except Exception as e:
             logging.error(f"run_addtext error: {e}")
             return {'ok': False, 'msg': str(e)}
-        
 
-def run_p2w(self, d):
+    # === СТАРЫЕ МЕТОДЫ ===
+    def run_p2w(self, d):
         try:
             if d.get('mode') == 1:
                 FD = getattr(webview, 'FileDialog', None)
@@ -384,7 +352,7 @@ def run_p2w(self, d):
             logging.error(f"run_p2w error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-def run_w2p(self, d):
+    def run_w2p(self, d):
         try:
             if d.get('mode') == 1:
                 FD = getattr(webview, 'FileDialog', None)
@@ -412,7 +380,7 @@ def run_w2p(self, d):
             logging.error(f"run_w2p error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-def _w2p(self, word_path, pdf_path):
+    def _w2p(self, word_path, pdf_path):
         doc = Document(word_path)
         c = canvas.Canvas(pdf_path, pagesize=A4)
         w, h = A4
@@ -458,7 +426,7 @@ def _w2p(self, word_path, pdf_path):
                 c.showPage(); c.setFont(fn, fs); y = h - 20 * mm
         c.save()
 
-def run_img(self, d):
+    def run_img(self, d):
         try:
             out = self._save('images', '.pdf')
             if not out: return {'ok': False, 'silent': True}
@@ -472,7 +440,7 @@ def run_img(self, d):
             logging.error(f"run_img error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-def run_split(self, d):
+    def run_split(self, d):
         try:
             FD = getattr(webview, 'FileDialog', None)
             out_dir = WIN.create_file_dialog(FD.FOLDER) if FD else WIN.create_file_dialog(webview.FOLDER_DIALOG)
@@ -490,7 +458,7 @@ def run_split(self, d):
             logging.error(f"run_split error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-def run_merge(self, d):
+    def run_merge(self, d):
         try:
             out = self._save('merged', '.pdf')
             if not out: return {'ok': False, 'silent': True}
@@ -505,7 +473,7 @@ def run_merge(self, d):
             logging.error(f"run_merge error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-def run_compress(self, d):
+    def run_compress(self, d):
         try:
             if d.get('mode') == 1:
                 FD = getattr(webview, 'FileDialog', None)
@@ -539,7 +507,7 @@ def run_compress(self, d):
             logging.error(f"run_compress error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-def run_protect(self, d):
+    def run_protect(self, d):
         try:
             if not d.get('pwd'): return {'ok': False, 'msg': 'Введите пароль'}
             out = self._save('protected', '.pdf')
@@ -555,7 +523,7 @@ def run_protect(self, d):
             logging.error(f"run_protect error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-def run_extract(self, d):
+    def run_extract(self, d):
         try:
             rd = PdfReader(d['path'])
             total = len(rd.pages)
@@ -570,7 +538,7 @@ def run_extract(self, d):
             logging.error(f"run_extract error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-def run_rotate(self, d):
+    def run_rotate(self, d):
         try:
             rd = PdfReader(d['path'])
             total = len(rd.pages)
@@ -587,7 +555,7 @@ def run_rotate(self, d):
             logging.error(f"run_rotate error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-def run_delete(self, d):
+    def run_delete(self, d):
         try:
             rd = PdfReader(d['path'])
             total = len(rd.pages)
@@ -607,7 +575,7 @@ def run_delete(self, d):
             logging.error(f"run_delete error: {e}")
             return {'ok': False, 'msg': str(e)}
 
-def run_numbers(self, d):
+    def run_numbers(self, d):
         try:
             out = self._save('numbered', '.pdf')
             if not out: return {'ok': False, 'silent': True}
@@ -630,14 +598,12 @@ def run_numbers(self, d):
             return {'ok': False, 'msg': str(e)}
 
 
-# === ИСПРАВЛЕННЫЙ БЛОК ЗАПУСКА (ПРАВИЛЬНЫЕ ОТСТУПЫ) ===
 if __name__ == '__main__':
     try:
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('ekadvladsheglov.pdfconverter.3.2')
     except Exception:
         pass
-    
     try:
         api = Api()
         WIN = webview.create_window(
